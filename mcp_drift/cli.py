@@ -87,7 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
             json.dump(report, fh, indent=2)
-    return _emit(all_events) or rc
+    # Load errors (2) outrank drift findings (1).
+    return max(rc, _emit(all_events))
 
 
 if __name__ == "__main__":

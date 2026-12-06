@@ -57,6 +57,24 @@ class TestManifest:
         with pytest.raises(ManifestError):
             normalize("s", {"tools": [{"description": "x"}]})
 
+    def test_duplicate_tool_names_rejected(self):
+        t = _tools()
+        t["tools"].append(dict(t["tools"][0]))
+        with pytest.raises(ManifestError):
+            normalize("s", t)
+
+    def test_null_result_wrapper(self):
+        # {"result": null, "tools": [...]} must not crash on .get.
+        obj = {"result": None, "tools": _tools()["tools"]}
+        m = normalize("s", obj)
+        assert len(m.tools) == 2
+
+    def test_hidden_chars_in_name_counted(self):
+        t = _tools()
+        t["tools"][0]["name"] = "read​file"
+        m = normalize("s", t)
+        assert m.tools["read​file"].hidden_chars == 1
+
 
 class TestDiff:
     def test_no_drift(self):
@@ -136,3 +154,15 @@ class TestCLI:
         assert main(["snapshot", f1, "--store", str(tmp_path / "s")]) == 0
         out = capsys.readouterr().out
         assert "2 tools" in out
+
+    def test_check_error_outranks_drift(self, tmp_path):
+        store = tmp_path / "snap"
+        f1 = _write(tmp_path / "a.json", _tools())
+        assert main(["check", f1, "--store", str(store)]) == 0
+        t = _tools()
+        t["tools"].append({"name": "new_tool", "description": "d", "inputSchema": {}})
+        _write(tmp_path / "a.json", t)
+        bad = tmp_path / "missing.json"
+        # One manifest drifts (rc 1) and one fails to load (rc 2);
+        # the load error must win.
+        assert main(["check", f1, str(bad), "--store", str(store)]) == 2

@@ -57,7 +57,10 @@ def _hidden_count(text: str) -> int:
 def normalize(server: str, obj: object) -> Manifest:
     """Accept a tools/list response body or bare tool list."""
     if isinstance(obj, dict):
-        tools = obj.get("tools", obj.get("result", {}).get("tools"))
+        result = obj.get("result") or {}
+        tools = obj.get("tools")
+        if tools is None and isinstance(result, dict):
+            tools = result.get("tools")
     else:
         tools = obj
     if not isinstance(tools, list):
@@ -68,15 +71,20 @@ def normalize(server: str, obj: object) -> Manifest:
         if not isinstance(tool, dict) or "name" not in tool:
             raise ManifestError(f"tool #{i} missing name")
         name = str(tool["name"])
+        if name in manifest.tools:
+            raise ManifestError(f"duplicate tool name: {name}")
         desc = tool.get("description") or ""
         schema = tool.get("inputSchema") or tool.get("input_schema") or {}
         schema_blob = json.dumps(schema, sort_keys=True)
+        # Hidden chars in the tool name are as suspicious as in the
+        # description: lookalike names are a known rug-pull vector.
+        hidden = _hidden_count(desc) + _hidden_count(name)
         manifest.tools[name] = ToolEntry(
             name=name,
             description_sha256=_sha(desc),
             schema_sha256=_sha(schema_blob),
             description_len=len(desc),
-            hidden_chars=_hidden_count(desc),
+            hidden_chars=hidden,
         )
     return manifest
 
